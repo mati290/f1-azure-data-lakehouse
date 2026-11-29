@@ -283,7 +283,9 @@ Expected result: 0.
 
 Additional validation queries in the SQL source cover ranking consistency, metric ranges, race start consistency, positions gained reconciliation and year-over-year calculations.
 
-SQL validation results require manual inspection where explicit failure enforcement is not implemented.
+H03 enforces the 16 existing validation rules with native SQL assertions and adds
+a coordinate range assertion. Diagnostic queries remain available for investigation.
+See [SQL assertion inventory and validation](sql_data_quality_assertions.md).
 
 ## 9. Dashboard Integration
 
@@ -312,7 +314,8 @@ The end-to-end Databricks Job also deploys the analytical views.
 - Historical constructor identities follow source identifiers.
 - Ranking results depend on sample size.
 - Driver ability cannot be isolated from car performance.
-- SQL validation queries do not all enforce automatic failure.
+- SQL diagnostics are informational; named H03 assertions enforce validation.
+- Deployment and orchestration failure propagation require manual cloud verification.
 - The dashboard snapshot is refreshed manually.
 
 ## 12. Related Documentation

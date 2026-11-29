@@ -34,6 +34,33 @@ FROM f1_lakehouse.gold.fact_race_results;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_COORDINATES
+-- Missing coordinates are permitted; each supplied DOUBLE must be in range.
+-- NaN and either infinity are invalid. No replacement values are introduced.
+WITH coordinate_summary AS (
+    SELECT
+        COUNT_IF(latitude IS NULL OR longitude IS NULL) AS missing_coordinates,
+        COUNT_IF(
+            (latitude IS NOT NULL AND (
+                ISNAN(latitude) OR latitude NOT BETWEEN -90 AND 90
+            ))
+            OR (longitude IS NOT NULL AND (
+                ISNAN(longitude) OR longitude NOT BETWEEN -180 AND 180
+            ))
+        ) AS invalid_coordinates
+    FROM f1_lakehouse.gold.dim_circuits
+)
+SELECT
+    missing_coordinates,
+    invalid_coordinates,
+    assert_true(
+        invalid_coordinates = 0,
+        CONCAT('DQ_SQL_COORDINATES: violations=', CAST(invalid_coordinates AS STRING))
+    ) AS validation_assertion
+FROM coordinate_summary;
+
+-- COMMAND ----------
+
 CREATE SCHEMA IF NOT EXISTS f1_lakehouse.analytics
 COMMENT 'Reusable SQL views for Formula 1 performance analytics';
 
@@ -148,6 +175,12 @@ LIMIT 20;
 -- MAGIC
 -- MAGIC ## 02. Analytical View Validation
 -- MAGIC
+-- MAGIC H03: named assertions are mandatory execution gates. TRUE returns NULL;
+-- MAGIC FALSE or NULL raises an error. Keep the returned counters for diagnostics.
+-- MAGIC Run SQL cells in order. A PySpark caller must collect the assertion columns;
+-- MAGIC creating a lazy DataFrame or counting its rows does not enforce assertions.
+-- MAGIC Optional undefined averages and ratios retain their existing NULL policy.
+-- MAGIC
 -- MAGIC Validate the analytical view against the
 -- MAGIC Gold fact table.
 -- MAGIC
@@ -155,6 +188,8 @@ LIMIT 20;
 -- MAGIC business key uniqueness and total race points.
 
 -- COMMAND ----------
+
+-- H03 assertion: DQ_SQL_BASE_RECONCILIATION
 
 WITH gold_summary AS (
 
@@ -180,17 +215,28 @@ SELECT
     g.total_points AS gold_points,
     v.total_points AS view_points,
 
-    CASE
-        WHEN g.total_records = v.total_records
-         AND g.total_points = v.total_points
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        g.total_records = v.total_records
+         AND g.total_points = v.total_points,
+        CONCAT(
+            'DQ_SQL_BASE_RECONCILIATION: ',
+            'g.total_records=',
+            COALESCE(CAST(g.total_records AS STRING), 'NULL'),
+            ', v.total_records=',
+            COALESCE(CAST(v.total_records AS STRING), 'NULL'),
+            ', g.total_points=',
+            COALESCE(CAST(g.total_points AS STRING), 'NULL'),
+            ', v.total_points=',
+            COALESCE(CAST(v.total_points AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM gold_summary AS g
 CROSS JOIN view_summary AS v;
 
 -- COMMAND ----------
+
+-- H03 assertion: DQ_SQL_BASE_KEYS
 
 WITH duplicate_keys AS (
 
@@ -212,10 +258,10 @@ WITH duplicate_keys AS (
 SELECT
     COUNT(*) AS duplicate_business_keys,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_BASE_KEYS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM duplicate_keys;
 
@@ -362,6 +408,8 @@ FROM recent_races;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_HISTORY_RECONCILIATION
+
 WITH base_summary AS (
 
     SELECT COUNT(*) AS total_records
@@ -380,16 +428,23 @@ SELECT
     b.total_records AS base_records,
     h.total_records AS history_records,
 
-    CASE
-        WHEN b.total_records = h.total_records
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        b.total_records = h.total_records,
+        CONCAT(
+            'DQ_SQL_HISTORY_RECONCILIATION: ',
+            'b.total_records=',
+            COALESCE(CAST(b.total_records AS STRING), 'NULL'),
+            ', h.total_records=',
+            COALESCE(CAST(h.total_records AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM base_summary AS b
 CROSS JOIN history_summary AS h;
 
 -- COMMAND ----------
+
+-- H03 assertion: DQ_SQL_HISTORY_RANKS
 
 WITH ranking_validation AS (
 
@@ -412,10 +467,10 @@ WITH ranking_validation AS (
 SELECT
     COUNT(*) AS invalid_groups,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_HISTORY_RANKS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM ranking_validation
 
@@ -574,6 +629,8 @@ LIMIT 10;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_CIRCUIT_RECONCILIATION
+
 WITH base_summary AS (
 
     SELECT
@@ -601,25 +658,36 @@ SELECT
     b.total_points AS base_points,
     c.total_points AS aggregated_points,
 
-    CASE
-        WHEN b.total_records = c.total_records
-         AND b.total_points = c.total_points
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        b.total_records = c.total_records
+         AND b.total_points = c.total_points,
+        CONCAT(
+            'DQ_SQL_CIRCUIT_RECONCILIATION: ',
+            'b.total_records=',
+            COALESCE(CAST(b.total_records AS STRING), 'NULL'),
+            ', c.total_records=',
+            COALESCE(CAST(c.total_records AS STRING), 'NULL'),
+            ', b.total_points=',
+            COALESCE(CAST(b.total_points AS STRING), 'NULL'),
+            ', c.total_points=',
+            COALESCE(CAST(c.total_points AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM base_summary AS b
 CROSS JOIN circuit_summary AS c;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_CIRCUIT_METRICS
+
 SELECT
     COUNT(*) AS invalid_records,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_CIRCUIT_METRICS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM f1_lakehouse.analytics.vw_driver_circuit_performance
 
@@ -635,6 +703,8 @@ WHERE race_starts > race_entries
     OR total_points < 0;
 
 -- COMMAND ----------
+
+-- H03 assertion: DQ_SQL_CIRCUIT_KEYS
 
 WITH duplicate_keys AS (
 
@@ -656,10 +726,10 @@ WITH duplicate_keys AS (
 SELECT
     COUNT(*) AS duplicate_business_keys,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_CIRCUIT_KEYS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM duplicate_keys;
 
@@ -788,6 +858,8 @@ WHERE driver_id = 'hamilton';
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_POSITIONS_RECONCILIATION
+
 WITH base_summary AS (
 
     SELECT
@@ -820,26 +892,41 @@ SELECT
     b.total_positions_gained AS base_positions_gained,
     d.total_positions_gained AS aggregated_positions_gained,
 
-    CASE
-        WHEN b.total_records = d.total_records
+    assert_true(
+        b.total_records = d.total_records
          AND b.valid_results = d.valid_results
-         AND b.total_positions_gained = d.total_positions_gained
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+         AND b.total_positions_gained = d.total_positions_gained,
+        CONCAT(
+            'DQ_SQL_POSITIONS_RECONCILIATION: ',
+            'b.total_records=',
+            COALESCE(CAST(b.total_records AS STRING), 'NULL'),
+            ', d.total_records=',
+            COALESCE(CAST(d.total_records AS STRING), 'NULL'),
+            ', b.valid_results=',
+            COALESCE(CAST(b.valid_results AS STRING), 'NULL'),
+            ', d.valid_results=',
+            COALESCE(CAST(d.valid_results AS STRING), 'NULL'),
+            ', b.total_positions_gained=',
+            COALESCE(CAST(b.total_positions_gained AS STRING), 'NULL'),
+            ', d.total_positions_gained=',
+            COALESCE(CAST(d.total_positions_gained AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM base_summary AS b
 CROSS JOIN driver_summary AS d;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_POSITIONS_METRICS
+
 SELECT
     COUNT(*) AS invalid_records,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_POSITIONS_METRICS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM f1_lakehouse.analytics.vw_driver_positions_gained
 
@@ -861,6 +948,8 @@ WHERE valid_results + excluded_results <> race_entries
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_POSITIONS_KEYS
+
 WITH duplicate_keys AS (
 
     SELECT
@@ -878,10 +967,10 @@ WITH duplicate_keys AS (
 SELECT
     COUNT(*) AS duplicate_business_keys,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_POSITIONS_KEYS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM duplicate_keys;
 
@@ -1074,6 +1163,8 @@ ORDER BY
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_SEASON_RECONCILIATION
+
 WITH base_summary AS (
 
     SELECT
@@ -1101,25 +1192,36 @@ SELECT
     b.total_points AS base_points,
     s.total_points AS aggregated_points,
 
-    CASE
-        WHEN b.total_records = s.total_records
-         AND b.total_points = s.total_points
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        b.total_records = s.total_records
+         AND b.total_points = s.total_points,
+        CONCAT(
+            'DQ_SQL_SEASON_RECONCILIATION: ',
+            'b.total_records=',
+            COALESCE(CAST(b.total_records AS STRING), 'NULL'),
+            ', s.total_records=',
+            COALESCE(CAST(s.total_records AS STRING), 'NULL'),
+            ', b.total_points=',
+            COALESCE(CAST(b.total_points AS STRING), 'NULL'),
+            ', s.total_points=',
+            COALESCE(CAST(s.total_points AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM base_summary AS b
 CROSS JOIN season_summary AS s;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_SEASON_METRICS
+
 SELECT
     COUNT(*) AS invalid_records,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_SEASON_METRICS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM f1_lakehouse.analytics.vw_driver_season_performance
 
@@ -1161,6 +1263,8 @@ WHERE season NOT BETWEEN 2021 AND 2025
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_SEASON_KEYS
+
 WITH duplicate_keys AS (
 
     SELECT
@@ -1181,10 +1285,10 @@ WITH duplicate_keys AS (
 SELECT
     COUNT(*) AS duplicate_business_keys,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_SEASON_KEYS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM duplicate_keys;
 
@@ -1363,6 +1467,8 @@ LIMIT 10;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_CONSTRUCTOR_RECONCILIATION
+
 WITH base_summary AS (
 
     SELECT
@@ -1390,25 +1496,36 @@ SELECT
     b.total_points AS base_points,
     c.total_points AS aggregated_points,
 
-    CASE
-        WHEN b.total_records = c.total_records
-         AND b.total_points = c.total_points
-        THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        b.total_records = c.total_records
+         AND b.total_points = c.total_points,
+        CONCAT(
+            'DQ_SQL_CONSTRUCTOR_RECONCILIATION: ',
+            'b.total_records=',
+            COALESCE(CAST(b.total_records AS STRING), 'NULL'),
+            ', c.total_records=',
+            COALESCE(CAST(c.total_records AS STRING), 'NULL'),
+            ', b.total_points=',
+            COALESCE(CAST(b.total_points AS STRING), 'NULL'),
+            ', c.total_points=',
+            COALESCE(CAST(c.total_points AS STRING), 'NULL')
+        )
+    ) AS validation_assertion
 
 FROM base_summary AS b
 CROSS JOIN constructor_summary AS c;
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_CONSTRUCTOR_METRICS
+
 SELECT
     COUNT(*) AS invalid_records,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_CONSTRUCTOR_METRICS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM f1_lakehouse.analytics.vw_constructor_circuit_performance
 
@@ -1442,6 +1559,8 @@ WHERE race_appearances > driver_entries
 
 -- COMMAND ----------
 
+-- H03 assertion: DQ_SQL_CONSTRUCTOR_KEYS
+
 WITH duplicate_keys AS (
 
     SELECT
@@ -1462,10 +1581,10 @@ WITH duplicate_keys AS (
 SELECT
     COUNT(*) AS duplicate_business_keys,
 
-    CASE
-        WHEN COUNT(*) = 0 THEN 'PASSED'
-        ELSE 'FAILED'
-    END AS validation_status
+    assert_true(
+        COUNT(*) = 0,
+        CONCAT('DQ_SQL_CONSTRUCTOR_KEYS: violations=', CAST(COUNT(*) AS STRING))
+    ) AS validation_assertion
 
 FROM duplicate_keys;
 

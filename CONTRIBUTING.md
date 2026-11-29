@@ -162,9 +162,9 @@ unsupported declarations fail explicitly before installation.
   unchanged input separately from legitimate source corrections.
 
 Grand Prix points exclude sprints and must not be presented as official
-championship standings. Some existing SQL checks only return `FAILED` text;
-they require manual inspection and do not automatically fail the Job. Improving
-failure enforcement is future work. See [Data Quality](docs/data_quality_and_ci.md).
+championship standings. H03 SQL assertions raise execution errors when existing
+validation rules fail. Diagnostic queries still require interpretation. See
+[SQL assertions and manual validation](docs/sql_data_quality_assertions.md).
 
 ## Branches, commits and pull requests
 

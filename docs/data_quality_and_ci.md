@@ -48,7 +48,8 @@ flowchart TD
 
 Notebook-level validation failures stop dependent processing stages.
 
-SQL validation queries require manual inspection where automatic failure enforcement is not implemented.
+H03 SQL assertions enforce existing analytics checks; diagnostic output still needs
+interpretation. See [SQL assertions and manual cloud validation](sql_data_quality_assertions.md).
 
 ## 4. Reusable Transformation Logic
 
@@ -93,7 +94,10 @@ Primary and foreign keys are logical constraints validated by the processing cod
 
 ## 6. Automated Test Coverage
 
-The combined MVP test suite contains 57 tests.
+The historical MVP baseline contains 57 tests. After H03 review corrections,
+69 SQL assertion cases bring the current full test suite to 126 tests; see
+[H03 validation](sql_data_quality_assertions.md).
+The test count tables below record the original MVP baseline, before SQL tests.
 
 | Test suite | Tests |
 |---|---:|
@@ -135,7 +139,8 @@ Coverage includes:
 tests/
 ├── conftest.py
 ├── test_transformations.py
-└── test_data_quality.py
+├── test_data_quality.py
+└── test_sql_assertions.py
 
 dashboard/tests/
 ├── conftest.py
@@ -173,10 +178,10 @@ Run the complete test suite:
 python -m pytest -q
 ```
 
-Expected MVP baseline:
+Current full test suite after H03 review corrections:
 
 ```text
-57 passed
+126 passed
 ```
 
 Run individual test suites:
@@ -358,7 +363,7 @@ The owner approved and the project now uses this exact change:
 - Dashboard loading, filtering, grouping, date conversion, charts and CSV
   export use APIs available in Pandas 2.3.3. Metadata compatibility is not a
   runtime guarantee: changing Pandas major versions may affect dtypes, strings
-  and serialization. For future dependency changes, rerun all 57 tests,
+  and serialization. For future dependency changes, rerun the full test suite,
   `pip check` and the audit, then check Streamlit filters, KPIs, charts, tables, snapshot
   loading and CSV export. Do not regenerate the snapshot without a reason.
 
@@ -395,6 +400,42 @@ These audit results describe the advisory data available at execution time;
 no vulnerability exceptions were introduced.
 
 ## 10. Cloud Integration Validation
+
+### H03 completed manual validation — owner-reported
+
+The owner supplied completed manual H03 results, recorded on 2026-11-30.
+The agent did not access Azure or execute cloud tests. Cloud Spark reported
+`4.2.0 0000000000000000000000000000000000000000`, while local PySpark is 4.3.0;
+the exact Databricks Runtime release and temporary/production environment parity
+are not established by this string.
+
+| H03 phase | Owner-reported result | Measured duration |
+|---|---|---|
+| SQL-only production notebook | All cells, 17 assertions and six views succeeded; counts/11540.50 points and six Silver/Gold Delta versions unchanged | Not recorded |
+| Isolated native SQL Job | Positive Task/Job succeeded and sentinel ran; negative Task/Job failed with the expected assertion and sentinel did not run | Positive 21 s; negative 23 s |
+| Isolated unpublished ADF Debug pipeline | Positive Pipeline/Activity/Job/Task succeeded; negative all failed as expected, with correlated Job/Task evidence and no sentinel | Positive pipeline 42 s; negative activity execution 32 s |
+| Published production `pl_f1_end_to_end`, input `[2025]` | All four ADF activities and four Databricks tasks succeeded; all 17 assertions and six views passed | Pipeline 7 min 26 s; Job 4 min 24 s; analytics 1 min 17 s |
+
+The negative scenarios passed because the intended failure occurred:
+`[USER_RAISED_EXCEPTION] DQ_SQL_COORDINATES: violations=2 SQLSTATE: P0001`.
+The full ADF Error message was not supplied; the actual Databricks exception,
+ADF output/statuses and owner-confirmed run correlation support the report.
+Do not infer that ADF displayed the complete SQL exception.
+
+Only Bronze extraction for 2025 was requested; Silver/Gold rebuilt the complete
+existing dataset. This end-to-end run intentionally wrote data; its post-run
+Delta versions were not supplied. Final counts were Silver/fact/base analytics
+2278 each, drivers 35, constructors 12, circuits 28 and races 114, with 11540.50
+points and zero duplicate race/driver keys. These are historical observations,
+not new universal rules or a performance benchmark.
+
+The owner removed temporary test resources, retained backups and preserved
+production resources. Saved Delta versions are recovery references, not copies
+of data. See the [complete H03 evidence and limitations](sql_data_quality_assertions.md#owner-reported-cloud-validation)
+and reusable validation/rollback procedures. GitHub CI for the final H03 PR
+and repository integration remain pending; rollback was not executed.
+
+### Original MVP historical validation
 
 The original validated historical dataset produced the following results.
 
@@ -470,7 +511,8 @@ See [End-to-End Pipeline](end_to_end_pipeline.md) for execution evidence.
 ## 14. Limitations
 
 - CI does not execute the full Azure pipeline.
-- Not all SQL validation queries automatically fail execution.
+- H03 cloud results are owner-reported; exact temporary/production runtime parity and the full ADF Error message were not supplied.
+- Final H03 Pull Request GitHub CI is pending. View publication is not atomic and failure does not automatically roll back committed writes or view replacements.
 - Cross-table transactional rollback is not implemented.
 - Concurrent pipeline execution has not been fully tested.
 - Automated coverage reporting is outside the current MVP.
@@ -478,7 +520,7 @@ See [End-to-End Pipeline](end_to_end_pipeline.md) for execution evidence.
 
 ## 15. Future Improvements
 
-- Automated SQL assertion enforcement.
+- Broader cloud negative scenarios beyond H03's representative coordinate assertion, subject to owner approval.
 - Additional malformed input scenarios.
 - Expanded dimensional model tests.
 - Automated test coverage reporting.

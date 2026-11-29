@@ -42,6 +42,11 @@ Status: Propozycja.
 | Automatyzacja odświeżania snapshotu | Średni |
 | Interaktywna mapa torów | Niski |
 
+H03 [egzekwowanie asercji SQL](sql_data_quality_assertions.md#walidacja-chmurowa-wlasciciela):
+implementacja, korekty przeglądu i ręczna walidacja chmurowa przekazana przez
+właściciela są ukończone. Integracja repozytorium i GitHub CI końcowego PR
+pozostają do wykonania. Issue #37 nie oznaczono jako zamknięte; nie jest to deklaracja wydania.
+
 Cel: poprawa niezawodności i możliwości analitycznych bez znaczącego zwiększania złożoności infrastruktury.
 
 ## 4. v1.2.0 – Zaawansowany Data Engineering

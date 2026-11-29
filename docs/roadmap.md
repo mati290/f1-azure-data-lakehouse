@@ -42,6 +42,11 @@ Status: Proposed.
 | Dashboard snapshot refresh automation | Medium |
 | Interactive circuit map | Low |
 
+H03 [SQL assertion enforcement](sql_data_quality_assertions.md#owner-reported-cloud-validation):
+implementation, review corrections and owner-reported manual cloud validation
+are complete. Repository integration and final Pull Request GitHub CI remain
+pending. Issue #37 is not marked closed; this is not a release declaration.
+
 Objective: improve reliability and analytical functionality without significantly increasing infrastructure complexity.
 
 ## 4. v1.2.0 – Advanced Data Engineering
