@@ -305,7 +305,7 @@ Gitleaks szukający sekretów w pobranej historii Git. Obejmuje push na `main`,
 `feature/**`, `fix/**`, `chore/**`, `refactor/**`, `docs/**` i pull requesty do
 `main`. Dependabot proponuje cotygodniowe aktualizacje Python i Actions bez
 automatycznego scalania. Kontrole mają ograniczony zakres i nie gwarantują
-braku podatności. Pandas przypięto do 2.3.3 dla zgodności z PySpark 4.2.0.
+braku podatności. Pandas przypięto do 2.3.3 dla zgodności z PySpark 4.3.0.
 
 Zobacz [jakość danych i CI](docs/pl/data_quality_and_ci.md).
 

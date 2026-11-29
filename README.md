@@ -305,7 +305,7 @@ Gitleaks for secrets in fetched Git history. It covers `main`, `feature/**`,
 `fix/**`, `chore/**`, `refactor/**`, `docs/**` pushes and pull requests to `main`.
 Dependabot proposes weekly Python and Actions updates without automatic merging.
 Security checks have coverage limits and do not guarantee a vulnerability-free
-project. Pandas is pinned to 2.3.3 for compatibility with PySpark 4.2.0.
+project. Pandas is pinned to 2.3.3 for compatibility with PySpark 4.3.0.
 
 See [Data Quality and CI](docs/data_quality_and_ci.md).
 

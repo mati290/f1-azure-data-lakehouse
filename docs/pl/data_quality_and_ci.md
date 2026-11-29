@@ -272,13 +272,55 @@ a limity otwartych PR z aktualizacjami wersji to odpowiednio 3, 3 i 2. Aktualiza
 major Python pozostają osobne. Nie ma automatycznego scalania. Dependabot nie
 aktualizuje pobieranego pliku Gitleaks: wersję i sumę trzeba zmieniać razem ręcznie.
 
-Dla Pandas w dashboardzie dodano tymczasowe `ignore` typu
-`version-update:semver-major`. Propozycje minor/patch i ich poprawki bezpieczeństwa
-pozostają dopuszczone; audyt i alerty podatności nie są wyłączane tą konfiguracją.
-Poprawka wymagająca nowej głównej wersji wymaga analizy właściciela, a nie wyjątku
-ignorującego advisory. Ograniczenie i kontrolę Pandas należy zmienić razem dopiero
-po potwierdzeniu wsparcia Pandas 3.x w PySpark, zaliczeniu pełnych testów i kontroli
-dashboardu oraz zgodzie właściciela. Zobacz [opcje ignore Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore).
+Główny wpis pip wyklucza `dashboard/**`; osobny wpis `/dashboard` nadal
+monitoruje zależności dashboardu. Główne `requirements.txt` i
+`requirements-dev.txt` pozostają w zakresie. Fetcher Python wykrywa requirements
+w bezpośrednich podkatalogach, więc poprzednie zakresy nakładały się. We wskazanym
+matcherze wzorzec kończący się `/**` obejmuje katalog bazowy i jego zawartość;
+dodatkowe `dashboard/` jest zbędne. Reguła ignore Pandas w root jest defensywna
+na wypadek dodania Pandas do zależności głównych; nie zastępuje wykluczenia ścieżki.
+Zobacz [GitHub exclude-paths](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#exclude-paths-),
+[wykrywanie i filtrowanie Python](https://github.com/dependabot/dependabot-core/blob/198c21e0dba3c3e4961167abd15d240b2dc4cf68/python/lib/dependabot/python/shared_file_fetcher.rb)
+oraz [dopasowanie ścieżek](https://github.com/dependabot/dependabot-core/blob/198c21e0dba3c3e4961167abd15d240b2dc4cf68/common/lib/dependabot/file_filtering.rb).
+Źródła wyjaśniają konfigurację; jej działanie po scaleniu trzeba potwierdzić
+w logach zdalnych zadań. Lokalna walidacja YAML nie jest uruchomieniem Dependabot.
+
+Dla Pandas w obu wpisach pip stosowane jest tymczasowe `ignore` typu
+`version-update:semver-major`. Zarówno `exclude-paths`, jak i `ignore.update-types`
+dotyczą aktualizacji wersji; same te opcje nie wyłączają aktualizacji bezpieczeństwa.
+Aktualizacje wersji minor i patch Pandas pozostają dopuszczone. Aktualizacja
+bezpieczeństwa wymagająca Pandas 3.x nadal może zostać zaproponowana, jeśli takie
+aktualizacje są włączone i istnieje odpowiednia poprawka. Kontrola zgodności Pandas
+w CI pozostaje aktywna i odrzuca Pandas 3.x; taka propozycja wymaga wyraźnej
+akceptacji właściciela. Ograniczenie i kontrolę należy zmienić razem dopiero po
+potwierdzeniu wsparcia Pandas 3.x w PySpark, zaliczeniu pełnych testów i kontroli
+dashboardu oraz zgodzie właściciela. Ten przegląd źródeł nie potwierdza, czy alerty
+bezpieczeństwa repozytorium lub automatyczne aktualizacje bezpieczeństwa są włączone.
+Zobacz [opcje ignore Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore--)
+oraz [semantykę filtrowania aktualizacji wersji](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/controlling-dependencies-updated).
+
+### Weryfikacja Dependabot po scaleniu
+
+Właściciel powinien sprawdzić zdalne uruchomienia po scaleniu. Logi konfiguracji
+i zadań dostarczają dowodów zakresu; logi wyboru kandydatów i diffy PR pozwalają
+sprawdzić wybór aktualizacji, gdy istnieją odpowiedni kandydaci:
+
+1. Potwierdzić poprawne odczytanie konfiguracji, bez błędów walidacji.
+2. Potwierdzić monitorowanie `requirements.txt` i `requirements-dev.txt` przez zadanie root pip.
+3. Potwierdzić wykluczenie `dashboard/requirements.txt` przez zadanie aktualizacji wersji root pip.
+4. Potwierdzić monitorowanie `dashboard/requirements.txt` przez osobne zadanie `/dashboard`.
+5. Potwierdzić wczytanie reguły ignore major Pandas w obu zadaniach pip; gdy istnieje
+   kandydat major, potwierdzić jego odfiltrowanie z aktualizacji wersji.
+6. Potwierdzić dopuszczenie aktualizacji wersji minor/patch Pandas; sprawdzić wybór
+   kandydata lub PR, gdy istnieje odpowiednia aktualizacja.
+7. Potwierdzić dalsze skanowanie zależności workflow przez zadanie GitHub Actions;
+   sprawdzić wybór aktualizacji lub PR, gdy istnieje odpowiednia aktualizacja akcji.
+8. Potwierdzić zaliczenie kontroli bezpieczeństwa CI dla powstałego PR, w tym kontroli
+   Pandas, `pip check`, audytu zależności i Gitleaks; sprawdzić też pytest i Ruff.
+
+Sam brak nowego PR nie dowodzi poprawnego działania. Bez odpowiednich kandydatów
+kontrole wyboru aktualizacji i PR należy oznaczyć jako niezweryfikowane. Kontrole
+lokalne nie potwierdzają udanego zdalnego uruchomienia Dependabot lub CI.
 
 ### Wersje i źródła
 
@@ -306,9 +348,9 @@ Właściciel zatwierdził i projekt stosuje następującą zmianę:
 - [Metadane Pandas 2.3.3](https://pypi.org/pypi/pandas/2.3.3/json) wskazują
   Python >=3.9 i pakiety wheel CPython 3.12 dla Windows/Linux. NumPy musi być
   >=1.26 na Python 3.12; wymagane są też python-dateutil, pytz i tzdata.
-- PySpark 4.2.0 wymaga Pandas >=2.2.0 i PyArrow >=18.0.0 dla integracji SQL/Pandas.
+- PySpark 4.3.0 wymaga Pandas >=2.2.0 i PyArrow >=18.0.0 dla integracji SQL/Pandas.
   Kontrola wersji zainstalowanego PySpark ostrzega dla Pandas >=3.0.0 i zaleca
-  <3.0.0. Zobacz [wymagania Spark](https://spark.apache.org/docs/4.2.0/api/python/getting_started/install.html).
+  <3.0.0. Zobacz [wymagania Spark](https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html).
 - Metadane Streamlit 1.67.0 dopuszczają `pandas>=1.5.3,<4` i
   `pyarrow>=12.0.0,<27,!=25.0.0`; Pandas 2.3.3 i PyArrow 26.0.1 mieszczą się w zakresie.
 - Plotly 7.2.0 i PyArrow 26.0.1 nie mają obowiązkowego pinu Pandas.
