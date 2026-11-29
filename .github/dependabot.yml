@@ -2,6 +2,13 @@ version: 2
 updates:
   - package-ecosystem: pip
     directory: /
+    # Dashboard requirements are monitored by the separate pip entry below.
+    exclude-paths:
+      - "dashboard/**"
+    # Defensive: retain the Pandas major restriction if root dependencies change.
+    ignore:
+      - dependency-name: pandas
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
       day: monday

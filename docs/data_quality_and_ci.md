@@ -272,13 +272,54 @@ updates remain separate. There is no automatic merging. Dependabot does not
 update the standalone Gitleaks download: its version and digest require manual
 review together.
 
-Pandas has a temporary dashboard-only `ignore` rule for
-`version-update:semver-major`. Minor/patch proposals and their security fixes
-remain eligible; auditing and vulnerability alerts are not disabled by this
-configuration. A fix requiring a new major version needs owner investigation,
-not a vulnerability exception. Remove the restriction and revise the Pandas
-guard together only after PySpark supports Pandas 3.x, the complete tests and
-dashboard checks pass, and the owner approves. See [Dependabot ignore options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore).
+The root pip entry excludes `dashboard/**`; the separate `/dashboard` entry
+continues to monitor dashboard requirements. Root `requirements.txt` and
+`requirements-dev.txt` remain included. The Python fetcher discovers requirements
+in immediate subdirectories, so the previous entries overlapped. In the referenced
+matcher, a pattern ending in `/**` matches both its base directory and descendants;
+adding `dashboard/` is redundant. The root Pandas ignore is defensive if root
+dependencies later introduce Pandas; it does not replace the path exclusion.
+See [GitHub exclude-paths](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#exclude-paths-),
+[Python discovery and final filtering](https://github.com/dependabot/dependabot-core/blob/198c21e0dba3c3e4961167abd15d240b2dc4cf68/python/lib/dependabot/python/shared_file_fetcher.rb)
+and [path matching](https://github.com/dependabot/dependabot-core/blob/198c21e0dba3c3e4961167abd15d240b2dc4cf68/common/lib/dependabot/file_filtering.rb).
+These references explain the configuration; remote job logs must confirm its
+behavior after merge. Local YAML validation is not a Dependabot execution.
+
+Pandas has a temporary `ignore` rule in both pip entries for
+`version-update:semver-major`. Both `exclude-paths` and `ignore.update-types`
+apply to version updates; these options do not themselves disable security
+updates. Pandas minor and patch version updates remain eligible. A security
+update requiring Pandas 3.x may still be proposed if security updates are enabled
+and a suitable fix exists. The CI Pandas compatibility guard remains active and
+rejects Pandas 3.x; such a proposal requires explicit owner review. Remove the
+restriction and revise the guard together only after PySpark supports Pandas 3.x,
+the complete tests and dashboard checks pass, and the owner approves.
+This source review does not verify whether repository security alerts or automatic
+security updates are enabled. See [Dependabot ignore options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore--)
+and [version-update filtering semantics](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/controlling-dependencies-updated).
+
+### Post-merge Dependabot verification
+
+The owner should check remote runs after merge. Use configuration and job logs
+for scope evidence; use candidate-selection logs and PR diffs when suitable
+updates exist:
+
+1. Confirm successful configuration parsing, with no validation errors.
+2. Confirm the root pip task monitors `requirements.txt` and `requirements-dev.txt`.
+3. Confirm the root pip version-update task excludes `dashboard/requirements.txt`.
+4. Confirm the separate `/dashboard` task monitors `dashboard/requirements.txt`.
+5. Confirm the Pandas major-version ignore is loaded in both pip tasks; when a
+   major candidate exists, confirm it is filtered from version updates.
+6. Confirm Pandas minor/patch version updates remain eligible; verify candidate
+   selection or a PR when a suitable update exists.
+7. Confirm the GitHub Actions task still scans workflow dependencies; inspect
+   update selection or a PR when a suitable action update exists.
+8. Confirm the resulting PR passes CI security checks, including the Pandas guard,
+   `pip check`, dependency audit and Gitleaks; inspect pytest and Ruff results too.
+
+The absence of a new PR alone does not prove correct behavior. Without suitable
+candidates, record update-selection and PR checks as unverified. Local checks do
+not establish successful remote Dependabot or CI execution.
 
 ### Versions and sources
 
@@ -307,9 +348,9 @@ The owner approved and the project now uses this exact change:
 - [Pandas 2.3.3 metadata](https://pypi.org/pypi/pandas/2.3.3/json) supports Python
   >=3.9 and provides CPython 3.12 Windows/Linux wheels. NumPy must be >=1.26
   on Python 3.12; metadata also requires python-dateutil, pytz and tzdata.
-- PySpark 4.2.0 requires Pandas >=2.2.0 and PyArrow >=18.0.0 for SQL/Pandas
+- PySpark 4.3.0 requires Pandas >=2.2.0 and PyArrow >=18.0.0 for SQL/Pandas
   integration. Its installed version check warns for Pandas >=3.0.0, recommending
-  <3.0.0. See [Spark installation requirements](https://spark.apache.org/docs/4.2.0/api/python/getting_started/install.html).
+  <3.0.0. See [Spark installation requirements](https://spark.apache.org/docs/4.3.0/api/python/getting_started/install.html).
 - Streamlit 1.67.0 metadata allows `pandas>=1.5.3,<4` and
   `pyarrow>=12.0.0,<27,!=25.0.0`; Pandas 2.3.3 and PyArrow 26.0.1 fit.
 - Plotly 7.2.0 has no mandatory Pandas pin; PyArrow 26.0.1 has no mandatory
