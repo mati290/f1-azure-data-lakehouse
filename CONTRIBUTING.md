@@ -56,7 +56,8 @@ python -m streamlit run dashboard/app.py
 ```
 
 See [Setup](docs/setup.md) for detailed instructions and known environment
-limitations, including the observed PySpark/Pandas compatibility warning.
+limitations. Pandas is pinned to 2.3.3 to address the PySpark warning for
+Pandas >=3.0; see [compatibility details](docs/data_quality_and_ci.md#pandas-compatibility-decision).
 
 ## Automated tests
 
@@ -79,10 +80,62 @@ and mocked HTTP where needed. Tests must not depend on live cloud services.
 Do not import exploration scripts as test helpers: they currently perform HTTP
 requests at module import time.
 
-GitHub Actions runs the existing pytest suites and `pip check` on pushes to
-`main` and `feature/**`, and on pull requests targeting `main`. Cloud notebooks
-and the complete Azure pipeline are validated separately. Automated dependency
-vulnerability scanning and coverage reporting are not currently implemented.
+GitHub Actions runs on pushes to `main`, `feature/**`, `fix/**`, `chore/**`,
+`refactor/**` and `docs/**`, and on pull requests targeting `main`. Stale development
+branch and PR runs are cancelled; running `main` CI is preserved. The default
+concurrency queue can still replace an older pending run and does not guarantee
+dispatch order. PR merge validation remains separate from branch validation.
+The checks have different purposes:
+
+- **pytest:** the complete local suite, including snapshot integration tests.
+- **Ruff:** static correctness checks (`E4`, `E7`, `E9`, `F`) in `src/`, `tests/`
+  and `dashboard/`; no automatic fixes or notebook execution.
+- **pip check:** installed dependency metadata consistency, not vulnerabilities.
+- **Pandas guard:** rejects an installed Pandas major version other than 2 before
+  pytest, without turning unrelated warnings into errors.
+- **pip-audit:** known vulnerabilities in root, development and dashboard
+  requirements, including resolved transitive dependencies. `--strict` makes
+  failures to collect package/advisory information fail the check; an unavailable
+  audit is not a clean result. Do not silently ignore findings or apply fixes.
+- **Gitleaks:** redacted scanning of Git patches reachable from fetched references,
+  with separate diffs against each merge parent. The CLI needs no paid license
+  or Azure secrets. This does not cover every object stored in Git.
+
+With the development environment prepared, run:
+
+```text
+python -B -m ruff check --no-cache src tests dashboard
+python -B -m pip_audit --strict --progress-spinner off -r requirements-dev.txt -r dashboard/requirements.txt
+gitleaks git . --log-opts="--all --diff-merges=separate" --redact=100 --no-banner --ignore-gitleaks-allow --timeout 300
+```
+
+Git history scanning does not inspect uncommitted edits. Before committing,
+scan staged changes with `gitleaks git . --staged --redact=100 --no-banner
+--ignore-gitleaks-allow --timeout 300`. Review findings without sharing secret
+values. Exclusions cover only local dependency/cache directories; project
+source, requirements and notebooks remain in scope.
+
+Dependabot proposes weekly root Python, dashboard Python and GitHub Actions
+updates with grouped minor/patch Python updates and limited open PRs. It does
+not merge them. Major updates require owner review. The approved Pandas pin
+is `pandas==2.3.3`. Pandas major update proposals are temporarily ignored;
+minor/patch updates and auditing remain enabled. A security fix requiring a new
+major needs owner investigation, not an ignored advisory. Remove this restriction
+and adjust the CI guard only after PySpark support, all tests and dashboard
+compatibility have been verified and the owner approves.
+The standalone Gitleaks binary and its SHA-256
+need manual updates; Dependabot does not manage this download.
+
+Cloud notebooks and the Azure pipeline are validated separately. Coverage
+reporting is not implemented. Passing these checks does not prove that the
+repository or its dependencies are free of vulnerabilities. See
+[Data Quality and CI](docs/data_quality_and_ci.md) for versions, limitations
+and the Pandas compatibility decision. `requirements-dev.txt` includes the
+root `requirements.txt`; do not pass the root file again to the same audit.
+Ruff and pip-audit installation steps share one YAML-anchored Python extractor.
+It accepts LF/CRLF, whitespace and inline comments, but requires exactly one
+numeric `==` pin per tool in `requirements-dev.txt`; missing, duplicate or
+unsupported declarations fail explicitly before installation.
 
 ## Coding and data quality
 

@@ -1,0 +1,10 @@
+title = "F1 lakehouse secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local environments and generated dependency/cache directories only"
+paths = [
+  '''(^|/)(\.venv|venv|site-packages|node_modules|__pycache__|\.pytest_cache|\.ruff_cache)(/|$)''',
+]
