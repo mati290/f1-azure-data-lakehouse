@@ -171,7 +171,13 @@ Testy automatyczne nie wymagają danych uwierzytelniających Azure.
 
 CI wykorzystuje Python 3.12 oraz Java 17.
 
-Podczas lokalnego testowania PySpark zaobserwowano ostrzeżenie dotyczące kompatybilności Pandas. Pomyślne wykonanie testów nie gwarantuje zgodności wszystkich operacji Spark zależnych od Pandas.
+Wcześniejsze ostrzeżenie PySpark/Pandas rozwiązano pinem Pandas 2.3.3;
+pełny lokalny zestaw testów przeszedł bez ostrzeżeń. CI odrzuca nieobsługiwane
+główne wersje Pandas, a Dependabot tymczasowo pomija propozycje aktualizacji
+major Pandas, zachowując minor/patch. Ograniczenie można usunąć po potwierdzeniu
+wsparcia PySpark, zgodności dashboardu i testów oraz zgodzie właściciela.
+Zobacz [kontrole CI i zakres skanowania](data_quality_and_ci.md).
+Zaliczenie testów nie gwarantuje zgodności każdej operacji Spark.
 
 ## 7. Konfiguracja infrastruktury Azure
 

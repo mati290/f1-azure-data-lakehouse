@@ -25,6 +25,14 @@ flowchart TD
     H --> J[Testy dashboardu]
     I --> K[Wynik CI]
     J --> K
+    H --> L[Ruff]
+    H --> M[Kontrola Pandas i pip check]
+    H --> N[pip-audit]
+    H --> O[Gitleaks i patche merge]
+    L --> K
+    M --> K
+    N --> K
+    O --> K
 ```
 
 ## 3. Walidacja poszczególnych warstw
@@ -178,38 +186,171 @@ python -m pytest tests -v
 python -m pytest dashboard/tests -v
 ```
 
-Podczas lokalnego testowania PySpark zaobserwowano ostrzeżenie dotyczące kompatybilności Pandas. Przed rozszerzeniem operacji Spark zależnych od Pandas należy zweryfikować zgodność zależności.
+Historyczne ostrzeżenie PySpark przy Pandas >=3.0 doprowadziło do zatwierdzenia pinu Pandas 2.3.3. Szczegóły zgodności i aktualna walidacja znajdują się poniżej.
 
 ## 9. CI
 
-Workflow:
+[Workflow](../../.github/workflows/ci.yml) działa dla push na `main`, `feature/**`,
+`fix/**`, `chore/**`, `refactor/**`, `docs/**` i pull requestów do `main`.
+Concurrency anuluje nieaktualne uruchomienia branchy deweloperskich i PR.
+Wyrażenie `${{ github.ref != 'refs/heads/main' }}` zachowuje trwające CI `main`.
+Domyślna kolejka dopuszcza tylko jeden oczekujący run w grupie, więc nowszy może
+zastąpić starszy oczekujący; kolejność według zgłoszeń nie jest gwarantowana.
+Kontrole brancha i scalenia PR pozostają osobne, bo sprawdzają różne rewizje.
+Nie ma filtrów pomijających dokumentację lub konfigurację bezpieczeństwa.
+Zobacz [zasady concurrency GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency).
 
-`.github/workflows/ci.yml`
+| Kontrola | Cel | Zakres |
+|---|---|---|
+| pytest | Weryfikacja zachowania i kontraktów danych | Wszystkie testy `tests/` i `dashboard/tests/`, także integracja snapshotu |
+| Ruff | Statyczne sprawdzanie poprawności Python | `src/`, `tests/`, `dashboard/`; `E4`, `E7`, `E9`, `F` |
+| pip check | Spójność metadanych zainstalowanych zależności | Wspólne środowisko deweloperskie i dashboardu |
+| Kontrola Pandas | Błąd przed pytest dla nieobsługiwanej głównej wersji | Zainstalowana główna wersja Pandas musi wynosić 2; inne ostrzeżenia są bez zmian |
+| pip-audit | Wyszukiwanie znanych podatności | Zależności główne, deweloperskie i dashboardu wraz z rozwiązanymi zależnościami pośrednimi |
+| Gitleaks | Wyszukiwanie potencjalnych sekretów w commitach | Osiągalne patche Git i osobne diffy względem każdego rodzica merge |
 
-Workflow uruchamia się automatycznie podczas:
+Pozostają Python 3.12 i Temurin Java 17. Zadania mają uprawnienie `contents`
+tylko do odczytu, nie zachowują poświadczeń checkout i mają limity 5–15 minut.
+Klucz cache pip uwzględnia wszystkie trzy pliki requirements. Lint i skany
+działają niezależnie od pytest, więc błąd testów nie ukrywa ich wyników.
+Żadne zadanie nie wdraża infrastruktury Azure.
 
-- Push do brancha main.
-- Push do branchy feature.
-- Pull Request kierowanego do main.
+Ruff stosuje domyślne reguły poprawności, bez ogólnych wyłączeń i bez `--fix`.
+Notebooki są poza początkowym zakresem lintingu, ale obejmuje je skan sekretów.
+Istniejące naruszenia należy omówić osobno przed zmianą źródeł. Instalacja
+narzędzi korzysta ze wspólnego kodu Python przez kotwicę YAML, a jedynym źródłem
+wersji jest `requirements-dev.txt`. Obsługuje LF/CRLF, spacje i komentarze inline;
+brak deklaracji, duplikaty (także nazw po normalizacji) i nieobsługiwane zapisy
+powodują czytelny błąd. Wymagany jest jeden liczbowy pin `==`. Lokalne próby
+obejmują 17 przypadków z mockowaną instalacją.
+[GitHub obsługuje kotwice YAML](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#yaml-anchors-and-aliases).
 
-```mermaid
-flowchart TD
-    A[Push lub Pull Request] --> B[Pobranie repozytorium]
-    B --> C[Konfiguracja Python 3.12]
-    C --> D[Konfiguracja Java 17]
-    D --> E[Instalacja zależności]
-    E --> F[pip check]
-    F --> G[Uruchomienie pytest]
-    G --> H{Testy zaliczone?}
-    H -->|Tak| I[Sukces CI]
-    H -->|Nie| J[Błąd CI]
-```
+Audyt otrzymuje `requirements-dev.txt` i `dashboard/requirements.txt`, każdy
+tylko raz. Plik deweloperski dołącza już główny `requirements.txt`, więc audyt
+obejmuje wszystkie trzy zakresy bez powtórnego podawania głównego pliku.
 
-Runner Ubuntu udostępniany przez GitHub instaluje zależności deweloperskie i zależności dashboardu.
+pip-audit korzysta z publicznej bazy ostrzeżeń PyPI i rozwiązuje zależności,
+bez `--no-deps`. `--strict` przerywa kontrolę, gdy nie uda się zebrać informacji
+o pakiecie. Zgłoszone advisory to wykryta podatność; błąd sieci, rozwiązywania
+zależności lub brak danych to niepełny audyt, a nie wynik bez podatności.
+Nie ma ignorowanych identyfikatorów podatności ani obecnych wyjątków. Przyszły
+wyjątek musi zawierać ID advisory, wersję, uzasadnienie, ograniczenie ryzyka,
+właściciela i datę przeglądu. `pip check` nie szuka podatności. Wyniki audytu
+mogą się zmieniać wraz z bazą advisory i nieprzypiętymi zależnościami pośrednimi.
+Rozwiązanie zależności w Linux CI nie obejmuje wszystkich pakietów wyłącznie
+dla Windows; w razie potrzeby należy też audytować lokalne środowisko.
 
-Konfiguracja pytest wykrywa testy w katalogach `tests/` oraz `dashboard/tests/`.
+Gitleaks CLI ma licencję MIT i nie wymaga płatnego klucza ani dodatkowego
+tokenu dla tego osobistego publicznego repozytorium. CI pobiera ustaloną wersję
+Linux x64 i weryfikuje SHA-256 przed uruchomieniem. `fetch-depth: 0` pobiera
+historię, a `--log-opts="--all --diff-merges=separate"` wybiera commity osiągalne
+z lokalnych referencji i emituje osobne diffy względem każdego rodzica merge.
+Obejmuje to zmiany wprowadzone bezpośrednio w merge commitach, które zwykły
+`git log -p` pomija. Działanie sprawdzono na Gitleaks 8.30.1 i 11 istniejących
+merge commitach emitujących zmiany względem rodziców. Zobacz [dokumentację Git](https://git-scm.com/docs/git-log#Documentation/git-log.txt---diff-mergesltformatgt)
+i [źródło Git Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/blob/v8.30.1/sources/git.go).
 
-Workflow wykorzystuje uprawnienia repozytorium tylko do odczytu i nie wdraża infrastruktury chmurowej.
+Liczba osiągalnych commitów i liczba zgłoszona przez Gitleaks opisują różne
+metryki: parser patchy może pominąć commity bez zmian nadających się do skanowania.
+Diffy merge mogą powtarzać treść rodziców. Skan nie obejmuje każdego obiektu Git,
+commitów wyłącznie z refloga/nieosiągalnych ani całej zawartości binarnej;
+lokalne referencje mogą różnić się od pobranych przez GitHub. Wyniki są w pełni
+zredagowane, komentarze pomijające trafienia są ignorowane i nie wysyła się
+raportu z wartościami sekretów. Zachowano domyślne reguły, wąskie wyłączenia
+katalogów zależności/cache, kody błędów i timeout 300 sekund.
+Osobny lokalny skan plików roboczych uruchomił `gitleaks dir` dla każdego pliku z
+`git ls-files --cached --others --exclude-standard`: obejmuje bieżącą treść plików
+śledzonych i nieignorowanych nowych, bez ignorowanych środowisk oraz lokalnych
+plików poświadczeń. Nie deklaruje pokrycia ignorowanych plików roboczych.
+Tryb historii nie sprawdza niezacommitowanych zmian. Właściciel może dodatkowo
+sprawdzić zmiany staged: `gitleaks git . --staged --redact=100 --no-banner
+--ignore-gitleaks-allow --timeout 300`. Nie należy udostępniać wartości sekretów.
+
+[Dependabot](../../.github/dependabot.yml) sprawdza zależności główne Python,
+dashboard i Actions co poniedziałek. Grupuje aktualizacje minor/patch Python,
+a limity otwartych PR z aktualizacjami wersji to odpowiednio 3, 3 i 2. Aktualizacje
+major Python pozostają osobne. Nie ma automatycznego scalania. Dependabot nie
+aktualizuje pobieranego pliku Gitleaks: wersję i sumę trzeba zmieniać razem ręcznie.
+
+Dla Pandas w dashboardzie dodano tymczasowe `ignore` typu
+`version-update:semver-major`. Propozycje minor/patch i ich poprawki bezpieczeństwa
+pozostają dopuszczone; audyt i alerty podatności nie są wyłączane tą konfiguracją.
+Poprawka wymagająca nowej głównej wersji wymaga analizy właściciela, a nie wyjątku
+ignorującego advisory. Ograniczenie i kontrolę Pandas należy zmienić razem dopiero
+po potwierdzeniu wsparcia Pandas 3.x w PySpark, zaliczeniu pełnych testów i kontroli
+dashboardu oraz zgodzie właściciela. Zobacz [opcje ignore Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore).
+
+### Wersje i źródła
+
+Wersje oraz pełne SHA akcji sprawdzono w oficjalnych metadanych wydań i tagów
+2026-11-29:
+
+| Narzędzie | Wybrana wersja | Źródło oficjalne |
+|---|---|---|
+| actions/checkout | 7.0.1 | [Wydanie](https://github.com/actions/checkout/releases/tag/v7.0.1) |
+| actions/setup-python | 7.1.0 | [Wydanie](https://github.com/actions/setup-python/releases/tag/v7.1.0) |
+| actions/setup-java | 6.3.0 | [Wydanie](https://github.com/actions/setup-java/releases/tag/v6.3.0) |
+| Ruff | 0.17.6 | [PyPI](https://pypi.org/project/ruff/0.17.6/), [konfiguracja](https://docs.astral.sh/ruff/configuration/) |
+| pip-audit | 2.10.1 | [PyPI](https://pypi.org/project/pip-audit/2.10.1/), [użycie i ograniczenia](https://github.com/pypa/pip-audit) |
+| Gitleaks CLI | 8.30.1 | [Wydanie](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), [CLI i licencja](https://github.com/gitleaks/gitleaks) |
+
+Wybrane akcje używają Node 24; hostowane runnery Ubuntu zapewniają wymagany
+runtime (runner >=2.327.1). Zmiana runtime akcji nie zmienia Python lub Java
+projektu. Pełne SHA i suma pliku Gitleaks znajdują się bezpośrednio w workflow.
+
+### Decyzja dotycząca zgodności Pandas
+
+Właściciel zatwierdził i projekt stosuje następującą zmianę:
+`dashboard/requirements.txt`: `pandas==3.1.1` → `pandas==2.3.3`.
+
+- [Metadane Pandas 2.3.3](https://pypi.org/pypi/pandas/2.3.3/json) wskazują
+  Python >=3.9 i pakiety wheel CPython 3.12 dla Windows/Linux. NumPy musi być
+  >=1.26 na Python 3.12; wymagane są też python-dateutil, pytz i tzdata.
+- PySpark 4.2.0 wymaga Pandas >=2.2.0 i PyArrow >=18.0.0 dla integracji SQL/Pandas.
+  Kontrola wersji zainstalowanego PySpark ostrzega dla Pandas >=3.0.0 i zaleca
+  <3.0.0. Zobacz [wymagania Spark](https://spark.apache.org/docs/4.2.0/api/python/getting_started/install.html).
+- Metadane Streamlit 1.67.0 dopuszczają `pandas>=1.5.3,<4` i
+  `pyarrow>=12.0.0,<27,!=25.0.0`; Pandas 2.3.3 i PyArrow 26.0.1 mieszczą się w zakresie.
+- Plotly 7.2.0 i PyArrow 26.0.1 nie mają obowiązkowego pinu Pandas.
+  Opcjonalne wymaganie PyArrow w Pandas 2.3.3 to >=10.0.1.
+- Wczytywanie danych dashboardu, filtrowanie, grupowanie, daty, wykresy i eksport
+  CSV używają API dostępnych w Pandas 2.3.3. Zgodność metadanych nie gwarantuje
+  działania: zmiana głównej wersji Pandas może wpływać na typy danych, napisy
+  i serializację. Przy przyszłych zmianach zależności trzeba powtórzyć wszystkie
+  57 testów, `pip check` i audyt oraz sprawdzić filtry Streamlit, KPI, wykresy, tabele,
+  wczytywanie snapshotu i eksport CSV. Nie regenerować snapshotu bez powodu.
+
+Nie dodano wyciszania ostrzeżeń. Pozostałe piny runtime są bez zmian.
+Instalacja Pandas 2.3.3 dodaje też wymaganą zależność `pytz`. Zaliczenie CI nie dowodzi wykrycia
+wszystkich sekretów lub podatności. Walidacja lokalna nie potwierdza udanego
+wykonania GitHub Actions.
+
+### Walidacja lokalna po zmianie zgodności
+
+Sprawdzono na Windows z Python 3.12.10, Java 17 i Pandas 2.3.3 dnia 2026-11-29:
+
+| Kontrola | Faktyczny wynik |
+|---|---|
+| `python -B -m pip check` | No broken requirements found |
+| Ruff 0.17.6, `check --no-cache src tests dashboard` | All checks passed; bez przepisywania źródeł i dodatkowych wyłączeń reguł |
+| pip-audit 2.10.1, `--strict --progress-spinner off -r requirements-dev.txt -r dashboard/requirements.txt` | No known vulnerabilities found; rozwiązano zależności pośrednie |
+| pip-audit 2.10.1, zainstalowane środowisko z `--strict` | No known vulnerabilities found; bez wpisów o pominiętych pakietach w JSON |
+| `python -B -m pytest -p no:cacheprovider -q` | 57 passed w 51,94 s, bez ostrzeżeń |
+| Gitleaks 8.30.1, `git --log-opts="--all --diff-merges=separate"` | 63 commity osiągalne z lokalnych referencji; Gitleaks zgłosił 61 przeskanowanych; nie wykryto sekretów |
+| Gitleaks 8.30.1, pliki robocze | 95 plików śledzonych/nieignorowanych nowych; nie wykryto sekretów |
+| Kontrola Pandas i odczyt pinów | Zaliczone lokalny Pandas 2.3.3, 6 wariantów wersji i 17 przypadków odczytu; bez instalacji pakietów |
+| Streamlit AppTest i kontrola CSV w pamięci | Poprawne 6 KPI, 5 wykresów, filtry kierowcy/toru/ostatnich N i odczyt/eksport 2278 rekordów |
+
+Wcześniejsze ostrzeżenie PySpark/Pandas nie powróciło; nie zostało wyciszone.
+Podczas końcowych korekt nie zmieniano pinu Pandas 2.3.3 ani zainstalowanych
+pakietów. Wcześniejsza zatwierdzona instalacja dodała wymagany `pytz==2026.6`.
+PySpark, Streamlit, Plotly i PyArrow pozostają bez zmian.
+AppTest wypisał ostrzeżenie logowania `missing ScriptRunContext` dla trybu bare,
+bez wyjątków aplikacji. Błąd sprzątania katalogu tymczasowego w pierwszej próbie
+AppTest w sandboxie nie powtórzył się poza nim. Jest to automatyczna walidacja
+interfejsu, a nie ręczny przegląd w przeglądarce ani wynik GitHub Actions.
+Audyt opisuje dane advisory dostępne podczas wykonania; nie dodano wyjątków
+ignorujących podatności.
 
 ## 10. Walidacja integracyjna Azure
 

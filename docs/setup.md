@@ -171,7 +171,13 @@ The automated tests do not require Azure credentials.
 
 CI executes these tests using Python 3.12 and Java 17.
 
-A Pandas compatibility warning was observed during local PySpark testing. Passing tests do not guarantee compatibility with every Pandas-dependent Spark operation.
+The earlier PySpark/Pandas warning was resolved by pinning Pandas to 2.3.3;
+the complete local suite passed without warnings. CI rejects unsupported
+Pandas major versions, and Dependabot temporarily ignores Pandas major-version
+update proposals while retaining minor/patch updates. Remove the restriction
+only after PySpark support and dashboard/test compatibility are verified and
+the owner approves. See [CI checks and scan scope](data_quality_and_ci.md).
+Passing tests do not guarantee compatibility with every Spark operation.
 
 ## 7. Configure Azure Infrastructure
 

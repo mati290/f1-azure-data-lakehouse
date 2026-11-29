@@ -75,6 +75,7 @@ flowchart TD
     UC -.-> G
 
     CI[GitHub Actions] --> TEST[57 testów automatycznych]
+    CI --> CHECKS[Ruff / kontrola Pandas / pip check / pip-audit / Gitleaks]
 ```
 
 ### Medallion Architecture
@@ -104,11 +105,15 @@ Zobacz [architekturę rozwiązania](docs/pl/architecture.md).
 | Managed Identity | Uwierzytelnianie Azure |
 | Azure RBAC | Autoryzacja dostępu |
 | Streamlit | Interaktywny dashboard |
-| Pandas | Lokalne przetwarzanie analityczne |
+| Pandas 2.3.3 | Lokalne przetwarzanie analityczne, zgodność z PySpark |
 | Plotly | Interaktywne wizualizacje |
 | PyArrow | Serializacja Parquet |
 | Pytest | Testy automatyczne |
 | GitHub Actions | Ciągła integracja |
+| Ruff | Statyczna kontrola poprawności Python |
+| pip-audit | Audyt znanych podatności zależności |
+| Gitleaks | Skanowanie patchy Git pod kątem sekretów |
+| Dependabot | Propozycje aktualizacji zależności i Actions |
 
 ## 6. Źródło i granularność danych
 
@@ -294,7 +299,13 @@ python -m pip install -r dashboard/requirements.txt
 python -m pytest -q
 ```
 
-GitHub Actions wykonuje testy automatyczne podczas obsługiwanych operacji push i Pull Request.
+GitHub Actions uruchamia pełny pytest, kontrolę statyczną Ruff, `pip check`
+sprawdzający spójność zależności, pip-audit szukający znanych podatności oraz
+Gitleaks szukający sekretów w pobranej historii Git. Obejmuje push na `main`,
+`feature/**`, `fix/**`, `chore/**`, `refactor/**`, `docs/**` i pull requesty do
+`main`. Dependabot proponuje cotygodniowe aktualizacje Python i Actions bez
+automatycznego scalania. Kontrole mają ograniczony zakres i nie gwarantują
+braku podatności. Pandas przypięto do 2.3.3 dla zgodności z PySpark 4.2.0.
 
 Zobacz [jakość danych i CI](docs/pl/data_quality_and_ci.md).
 
@@ -322,7 +333,10 @@ Zobacz [koszty, bezpieczeństwo i kompromisy techniczne](docs/pl/costs_security_
 
 ```text
 f1-azure-data-lakehouse/
-├── .github/workflows/
+├── .github/
+│   ├── workflows/
+│   └── dependabot.yml
+├── .gitleaks.toml
 ├── .streamlit/
 ├── adf/
 ├── dashboard/
@@ -342,6 +356,7 @@ f1-azure-data-lakehouse/
 ├── README.pl.md
 ├── requirements.txt
 ├── requirements-dev.txt
+├── ruff.toml
 └── pytest.ini
 ```
 

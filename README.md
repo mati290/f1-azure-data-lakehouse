@@ -75,6 +75,7 @@ flowchart TD
     UC -.-> G
 
     CI[GitHub Actions] --> TEST[57 Automated Tests]
+    CI --> CHECKS[Ruff / Pandas guard / pip check / pip-audit / Gitleaks]
 ```
 
 ### Medallion Architecture
@@ -104,11 +105,15 @@ See [Solution Architecture](docs/architecture.md).
 | Managed Identity | Azure authentication |
 | Azure RBAC | Access authorization |
 | Streamlit | Interactive analytical dashboard |
-| Pandas | Local analytical processing |
+| Pandas 2.3.3 | Local analytical processing, compatible with PySpark |
 | Plotly | Interactive visualizations |
 | PyArrow | Parquet serialization |
 | Pytest | Automated testing |
 | GitHub Actions | Continuous integration |
+| Ruff | Static Python correctness checks |
+| pip-audit | Known dependency vulnerability auditing |
+| Gitleaks | Secret scanning of Git patches |
+| Dependabot | Dependency and Actions update proposals |
 
 ## 6. Data Source and Data Grain
 
@@ -294,7 +299,13 @@ python -m pip install -r dashboard/requirements.txt
 python -m pytest -q
 ```
 
-GitHub Actions executes the automated tests on supported pushes and pull requests.
+GitHub Actions runs the complete pytest suite, Ruff static checks, `pip check`
+for dependency consistency, pip-audit for known dependency vulnerabilities and
+Gitleaks for secrets in fetched Git history. It covers `main`, `feature/**`,
+`fix/**`, `chore/**`, `refactor/**`, `docs/**` pushes and pull requests to `main`.
+Dependabot proposes weekly Python and Actions updates without automatic merging.
+Security checks have coverage limits and do not guarantee a vulnerability-free
+project. Pandas is pinned to 2.3.3 for compatibility with PySpark 4.2.0.
 
 See [Data Quality and CI](docs/data_quality_and_ci.md).
 
@@ -322,7 +333,10 @@ See [Costs, Security and Technical Trade-offs](docs/costs_security_tradeoffs.md)
 
 ```text
 f1-azure-data-lakehouse/
-├── .github/workflows/
+├── .github/
+│   ├── workflows/
+│   └── dependabot.yml
+├── .gitleaks.toml
 ├── .streamlit/
 ├── adf/
 ├── dashboard/
@@ -342,6 +356,7 @@ f1-azure-data-lakehouse/
 ├── README.pl.md
 ├── requirements.txt
 ├── requirements-dev.txt
+├── ruff.toml
 └── pytest.ini
 ```
 

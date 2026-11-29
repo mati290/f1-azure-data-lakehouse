@@ -25,6 +25,14 @@ flowchart TD
     H --> J[Dashboard Tests]
     I --> K[CI Result]
     J --> K
+    H --> L[Ruff]
+    H --> M[Pandas guard and pip check]
+    H --> N[pip-audit]
+    H --> O[Gitleaks merge patches]
+    L --> K
+    M --> K
+    N --> K
+    O --> K
 ```
 
 ## 3. Validation by Layer
@@ -178,38 +186,172 @@ python -m pytest tests -v
 python -m pytest dashboard/tests -v
 ```
 
-A Pandas compatibility warning was observed during local PySpark testing. Dependency compatibility should be reviewed before expanding Pandas-dependent Spark operations.
+A historical PySpark warning with Pandas >=3.0 led to the approved Pandas 2.3.3 pin. Compatibility details and current validation are described below.
 
 ## 9. CI
 
-Workflow:
+[Workflow](../.github/workflows/ci.yml) runs on pushes to `main`, `feature/**`,
+`fix/**`, `chore/**`, `refactor/**`, `docs/**` and pull requests targeting `main`.
+Concurrency cancels obsolete development-branch and PR runs. The expression
+`${{ github.ref != 'refs/heads/main' }}` preserves running `main` CI. The default
+queue still allows only one pending run per group, so a newer pending run can
+replace an older one; dispatch order is not guaranteed. Branch and PR merge
+checks remain separate because they validate different revisions. There are no
+path filters that skip documentation or security changes. See
+[GitHub concurrency semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency).
 
-`.github/workflows/ci.yml`
+| Check | Purpose | Scope |
+|---|---|---|
+| pytest | Verify behavior and data contracts | All tests in `tests/` and `dashboard/tests/`, including snapshot integration tests |
+| Ruff | Static Python correctness checks | `src/`, `tests/`, `dashboard/`; `E4`, `E7`, `E9`, `F` |
+| pip check | Check installed dependency metadata consistency | Combined development and dashboard environment |
+| Pandas guard | Fail on an unsupported major version before pytest | Installed Pandas major must be 2; unrelated warnings remain unchanged |
+| pip-audit | Find known dependency vulnerabilities | Root, development and dashboard requirements, with resolved transitive dependencies |
+| Gitleaks | Detect potential committed secrets | Reachable Git patches, with separate diffs against each merge parent |
 
-The workflow executes automatically on:
+Python 3.12 and Temurin Java 17 are preserved. Jobs use read-only `contents`
+permissions, do not persist checkout credentials and have 5–15 minute timeouts.
+All three requirements files contribute to the pip cache key. Linting and
+security checks run independently of pytest so a failure cannot hide their
+results. None of these jobs deploys Azure infrastructure.
 
-- Pushes to main.
-- Pushes to feature branches.
-- Pull requests targeting main.
+Ruff uses its default correctness rules, with no blanket rule ignores and no
+`--fix`. Notebooks remain outside the initial lint scope; secret scanning still
+includes them. Existing lint findings must be reviewed separately before source
+changes. Tool installation uses a shared YAML-anchored Python extractor, with
+`requirements-dev.txt` as the only source of version pins. It handles LF/CRLF,
+leading/trailing whitespace and inline comments; missing, duplicate (including
+normalized names) or unsupported declarations fail explicitly. Exactly one
+numeric `==` pin is required. Local tests mock installation and cover 17 cases.
+[YAML anchors are supported by GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#yaml-anchors-and-aliases).
 
-```mermaid
-flowchart TD
-    A[Push or Pull Request] --> B[Checkout]
-    B --> C[Configure Python 3.12]
-    C --> D[Configure Java 17]
-    D --> E[Install Dependencies]
-    E --> F[pip check]
-    F --> G[Run pytest]
-    G --> H{Tests Passed?}
-    H -->|Yes| I[Successful CI]
-    H -->|No| J[Failed CI]
-```
+The audit takes `requirements-dev.txt` and `dashboard/requirements.txt` once
+each. The development file already includes the root `requirements.txt`, so
+all three scopes are covered without supplying the root file twice.
 
-The GitHub-hosted Ubuntu runner installs both development and dashboard dependencies.
+pip-audit uses the public PyPI advisory service and resolves requirements rather
+than using `--no-deps`. `--strict` fails if package information cannot be
+collected. A reported advisory is a vulnerability finding; network, resolver or
+missing advisory-data errors are incomplete audits, not clean results. There
+are no ignored vulnerability IDs or current exceptions. Record any future
+exception with its advisory ID, affected version, rationale, mitigation, owner
+and review date. `pip check` does not scan for vulnerabilities. Audit results
+can change as advisories and unpinned transitive dependencies change. The Linux
+CI resolution does not cover every Windows-only dependency; also audit the
+prepared local environment when relevant.
 
-The pytest configuration discovers tests in `tests/` and `dashboard/tests/`.
+Gitleaks CLI is MIT licensed and needs no paid license or additional token for
+this personal public repository. CI downloads the fixed Linux x64 release and
+verifies its SHA-256 before execution. `fetch-depth: 0` retrieves history;
+`--log-opts="--all --diff-merges=separate"` selects commits reachable from local
+references and emits separate diffs against each merge parent. This includes
+patch changes made directly in merge commits, which plain `git log -p` normally
+omits. It was verified with installed Gitleaks 8.30.1 and 11 existing merge
+commits emitting per-parent changes. See [Git merge-diff documentation](https://git-scm.com/docs/git-log#Documentation/git-log.txt---diff-mergesltformatgt)
+and [Gitleaks 8.30.1 Git source](https://github.com/gitleaks/gitleaks/blob/v8.30.1/sources/git.go).
 
-The workflow uses read-only repository permissions and does not deploy cloud infrastructure.
+Reachable commit counts and Gitleaks' reported scanned count are different
+metrics: patch parsing can omit commits without scannable changes. Merge
+patches may repeat content from parents. This is not a scan of every Git object,
+reflog-only/unreachable commits or all binary content; local refs can differ
+from GitHub's fetched refs. Output is fully redacted, inline allow comments are
+ignored, and no secret-valued report is uploaded. Default rules, narrow local
+dependency/cache exclusions, failure exit codes and the 300-second timeout remain.
+A local working-directory scan separately ran `gitleaks dir` on each file from
+`git ls-files --cached --others --exclude-standard`: it covers current contents
+of tracked and non-ignored untracked files, excluding ignored environments and
+local credential files. This does not claim coverage of ignored working files.
+History mode does not inspect uncommitted changes. Before a commit, the owner
+can separately scan staged changes with `gitleaks git . --staged --redact=100
+--no-banner --ignore-gitleaks-allow --timeout 300`. Never share secret values.
+
+[Dependabot](../.github/dependabot.yml) checks root Python, dashboard Python and
+GitHub Actions weekly on Mondays. Minor/patch Python updates are grouped and
+open version-update PRs are limited to 3, 3 and 2 respectively. Major Python
+updates remain separate. There is no automatic merging. Dependabot does not
+update the standalone Gitleaks download: its version and digest require manual
+review together.
+
+Pandas has a temporary dashboard-only `ignore` rule for
+`version-update:semver-major`. Minor/patch proposals and their security fixes
+remain eligible; auditing and vulnerability alerts are not disabled by this
+configuration. A fix requiring a new major version needs owner investigation,
+not a vulnerability exception. Remove the restriction and revise the Pandas
+guard together only after PySpark supports Pandas 3.x, the complete tests and
+dashboard checks pass, and the owner approves. See [Dependabot ignore options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#ignore).
+
+### Versions and sources
+
+Versions and full action SHAs were checked against official release/tag metadata
+on 2026-11-29:
+
+| Tool | Selected version | Authoritative source |
+|---|---|---|
+| actions/checkout | 7.0.1 | [Release](https://github.com/actions/checkout/releases/tag/v7.0.1) |
+| actions/setup-python | 7.1.0 | [Release](https://github.com/actions/setup-python/releases/tag/v7.1.0) |
+| actions/setup-java | 6.3.0 | [Release](https://github.com/actions/setup-java/releases/tag/v6.3.0) |
+| Ruff | 0.17.6 | [PyPI](https://pypi.org/project/ruff/0.17.6/), [configuration](https://docs.astral.sh/ruff/configuration/) |
+| pip-audit | 2.10.1 | [PyPI](https://pypi.org/project/pip-audit/2.10.1/), [usage and limitations](https://github.com/pypa/pip-audit) |
+| Gitleaks CLI | 8.30.1 | [Release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), [CLI and license](https://github.com/gitleaks/gitleaks) |
+
+The selected actions use Node 24; hosted Ubuntu runners supply the required
+runtime (runner 2.327.1 or newer). These action runtime changes do not change
+the project's Python or Java version. Action SHAs and the Gitleaks asset digest
+are recorded directly in the workflow.
+
+### Pandas compatibility decision
+
+The owner approved and the project now uses this exact change:
+`dashboard/requirements.txt`: `pandas==3.1.1` → `pandas==2.3.3`.
+
+- [Pandas 2.3.3 metadata](https://pypi.org/pypi/pandas/2.3.3/json) supports Python
+  >=3.9 and provides CPython 3.12 Windows/Linux wheels. NumPy must be >=1.26
+  on Python 3.12; metadata also requires python-dateutil, pytz and tzdata.
+- PySpark 4.2.0 requires Pandas >=2.2.0 and PyArrow >=18.0.0 for SQL/Pandas
+  integration. Its installed version check warns for Pandas >=3.0.0, recommending
+  <3.0.0. See [Spark installation requirements](https://spark.apache.org/docs/4.2.0/api/python/getting_started/install.html).
+- Streamlit 1.67.0 metadata allows `pandas>=1.5.3,<4` and
+  `pyarrow>=12.0.0,<27,!=25.0.0`; Pandas 2.3.3 and PyArrow 26.0.1 fit.
+- Plotly 7.2.0 has no mandatory Pandas pin; PyArrow 26.0.1 has no mandatory
+  Pandas pin. Pandas 2.3.3's optional PyArrow requirement is >=10.0.1.
+- Dashboard loading, filtering, grouping, date conversion, charts and CSV
+  export use APIs available in Pandas 2.3.3. Metadata compatibility is not a
+  runtime guarantee: changing Pandas major versions may affect dtypes, strings
+  and serialization. For future dependency changes, rerun all 57 tests,
+  `pip check` and the audit, then check Streamlit filters, KPIs, charts, tables, snapshot
+  loading and CSV export. Do not regenerate the snapshot without a reason.
+
+No warning suppression is introduced. Other runtime pins are unchanged.
+Installing Pandas 2.3.3 also adds its required `pytz` dependency. Passing CI does not establish
+that all secrets or vulnerabilities have been found. Local validation cannot
+prove a successful GitHub Actions run.
+
+### Local validation after the compatibility change
+
+Verified on Windows with Python 3.12.10, Java 17 and Pandas 2.3.3 on 2026-11-29:
+
+| Check | Actual result |
+|---|---|
+| `python -B -m pip check` | No broken requirements found |
+| Ruff 0.17.6, `check --no-cache src tests dashboard` | All checks passed; no source rewrites or rule exclusions added |
+| pip-audit 2.10.1, `--strict --progress-spinner off -r requirements-dev.txt -r dashboard/requirements.txt` | No known vulnerabilities found; transitive dependencies resolved |
+| pip-audit 2.10.1, installed environment with `--strict` | No known vulnerabilities found; no skipped-package entries in JSON |
+| `python -B -m pytest -p no:cacheprovider -q` | 57 passed in 51.94 seconds, no warnings |
+| Gitleaks 8.30.1, `git --log-opts="--all --diff-merges=separate"` | 63 commits reachable from local refs; Gitleaks reported 61 scanned; no leaks found |
+| Gitleaks 8.30.1, working-directory file scans | 95 tracked/non-ignored untracked files scanned; no leaks found |
+| Pandas guard and pin extraction | Real Pandas 2.3.3, 6 version cases and 17 extraction cases passed; no packages installed |
+| Streamlit AppTest and in-memory CSV check | 6 KPIs, 5 charts, driver/circuit/last-N filters and 2,278-row snapshot/CSV round trip passed |
+
+The earlier PySpark/Pandas warning did not recur; it was not suppressed.
+The Pandas 2.3.3 pin and installed packages were unchanged during this final
+review. The earlier approved installation added its required `pytz==2026.6`.
+PySpark, Streamlit, Plotly and PyArrow remain unchanged.
+AppTest emitted a bare-mode `missing ScriptRunContext` log warning, without
+application exceptions. A sandbox-only temporary-directory cleanup error in
+the first AppTest attempt did not recur outside the sandbox. This is automated
+UI validation, not a manual browser inspection or a GitHub Actions result.
+These audit results describe the advisory data available at execution time;
+no vulnerability exceptions were introduced.
 
 ## 10. Cloud Integration Validation
 
