@@ -48,7 +48,8 @@ flowchart TD
 
 Niepowodzenie walidacji na poziomie notebooka zatrzymuje zależne etapy przetwarzania.
 
-Zapytania walidacyjne SQL wymagają ręcznej kontroli tam, gdzie nie zaimplementowano automatycznego przerywania wykonania.
+Asercje SQL H03 egzekwują istniejące kontrole analityki; diagnostyka nadal wymaga
+interpretacji. Zobacz [inwentarz asercji i ręczny plan chmurowy](sql_data_quality_assertions.md).
 
 ## 4. Wielokrotnego użytku logika transformacji
 
@@ -93,7 +94,10 @@ Klucze główne i obce są ograniczeniami logicznymi walidowanymi przez kod prze
 
 ## 6. Zakres testów automatycznych
 
-Łączny zestaw testów MVP zawiera 57 testów.
+Historyczna baza MVP zawiera 57 testów. Po korektach przeglądu H03 mamy
+69 przypadków asercji SQL, czyli pełny zestaw ma 126 testów; zobacz
+[walidację H03](sql_data_quality_assertions.md).
+Poniższe tabele liczb testów przedstawiają pierwotną bazę MVP, przed testami SQL.
 
 | Zestaw testów | Liczba |
 |---|---:|
@@ -135,7 +139,8 @@ Zakres obejmuje:
 tests/
 ├── conftest.py
 ├── test_transformations.py
-└── test_data_quality.py
+├── test_data_quality.py
+└── test_sql_assertions.py
 
 dashboard/tests/
 ├── conftest.py
@@ -173,10 +178,10 @@ Uruchomienie pełnego zestawu testów:
 python -m pytest -q
 ```
 
-Oczekiwany wynik bazowy MVP:
+Obecny pełny zestaw testów po korektach przeglądu H03:
 
 ```text
-57 passed
+126 passed
 ```
 
 Uruchomienie poszczególnych zestawów:
@@ -358,8 +363,8 @@ Właściciel zatwierdził i projekt stosuje następującą zmianę:
 - Wczytywanie danych dashboardu, filtrowanie, grupowanie, daty, wykresy i eksport
   CSV używają API dostępnych w Pandas 2.3.3. Zgodność metadanych nie gwarantuje
   działania: zmiana głównej wersji Pandas może wpływać na typy danych, napisy
-  i serializację. Przy przyszłych zmianach zależności trzeba powtórzyć wszystkie
-  57 testów, `pip check` i audyt oraz sprawdzić filtry Streamlit, KPI, wykresy, tabele,
+  i serializację. Przy przyszłych zmianach zależności trzeba powtórzyć
+  pełny zestaw testów, `pip check` i audyt oraz sprawdzić filtry Streamlit, KPI, wykresy, tabele,
   wczytywanie snapshotu i eksport CSV. Nie regenerować snapshotu bez powodu.
 
 Nie dodano wyciszania ostrzeżeń. Pozostałe piny runtime są bez zmian.
@@ -395,6 +400,42 @@ Audyt opisuje dane advisory dostępne podczas wykonania; nie dodano wyjątków
 ignorujących podatności.
 
 ## 10. Walidacja integracyjna Azure
+
+### H03 — zakończona ręczna walidacja przekazana przez właściciela
+
+Właściciel przekazał ukończone wyniki H03, zapisane 30 listopada 2026.
+Agent nie uzyskiwał dostępu do Azure ani nie wykonywał prób chmurowych.
+Chmurowy Spark zwrócił `4.2.0 0000000000000000000000000000000000000000`,
+a lokalny PySpark ma wersję 4.3.0. Ten napis nie ustala dokładnego wydania
+Databricks Runtime ani zgodności środowiska tymczasowego i produkcyjnego.
+
+| Etap H03 | Wynik przekazany przez właściciela | Zmierzony czas |
+|---|---|---|
+| Produkcyjny notebook samego SQL | Wszystkie komórki, 17 asercji i sześć widoków przeszły; liczby rekordów, 11540.50 punktów i sześć wersji Delta Silver/Gold bez zmian | Nie zapisano |
+| Izolowany natywny Job SQL | Dodatni Task/Job przeszły i sentinel się wykonał; ujemny Task/Job zakończyły się oczekiwanym błędem bez wykonania sentinel | Dodatni 21 s; ujemny 23 s |
+| Izolowany niepublikowany pipeline ADF Debug | Dodatni Pipeline/Activity/Job/Task przeszły; ujemne zakończyły się oczekiwanym błędem, z powiązaniem Job/Task i bez sentinel | Dodatni pipeline 42 s; wykonanie ujemnej aktywności 32 s |
+| Opublikowany produkcyjny `pl_f1_end_to_end`, wejście `[2025]` | Cztery aktywności ADF i cztery zadania Databricks przeszły; wszystkie 17 asercji i sześć widoków poprawne | Pipeline 7 min 26 s; Job 4 min 24 s; analytics 1 min 17 s |
+
+Scenariusze ujemne zaliczono, ponieważ wystąpił zamierzony błąd:
+`[USER_RAISED_EXCEPTION] DQ_SQL_COORDINATES: violations=2 SQLSTATE: P0001`.
+Nie przekazano pełnego ADF Error. Relację wspierają rzeczywisty wyjątek
+Databricks, output/statusy ADF i powiązanie run potwierdzone przez właściciela.
+Nie wynika z tego, że ADF wyświetliło pełny wyjątek SQL.
+
+Zażądano pobrania Bronze tylko dla 2025; Silver/Gold odbudowały cały istniejący
+zbiór. Ten przebieg end-to-end celowo zapisywał dane; nie przekazano jego
+końcowych wersji Delta. Końcowe liczby to po 2278 w Silver/fakcie/analityce
+bazowej, 35 kierowców, 12 konstruktorów, 28 torów i 114 wyścigów, 11540.50
+punktów oraz zero duplikatów klucza wyścig/kierowca. To obserwacje historyczne,
+a nie nowe uniwersalne reguły ani pomiar poprawy wydajności.
+
+Właściciel usunął zasoby testowe, zachował kopie i wszystkie zasoby produkcyjne.
+Zapisane wersje Delta są odniesieniami do odzyskiwania, nie kopiami danych.
+Zobacz [pełne dowody i ograniczenia H03](sql_data_quality_assertions.md#walidacja-chmurowa-wlasciciela)
+oraz procedury walidacji/wycofania do ponownego użycia. Integracja repozytorium
+i GitHub CI końcowego PR pozostają do wykonania; rollbacku nie wykonywano.
+
+### Pierwotna historyczna walidacja MVP
 
 Pierwotny zweryfikowany zbiór historyczny dostarczył następujących wyników.
 
@@ -470,7 +511,8 @@ Dowody wykonania znajdują się w [dokumentacji pipeline'u End-to-End](../end_to
 ## 14. Ograniczenia
 
 - CI nie wykonuje pełnego pipeline'u Azure.
-- Nie wszystkie walidacje SQL automatycznie przerywają wykonanie.
+- Wyniki chmurowe H03 przekazał właściciel; nie dostarczono dokładnej zgodności środowisk Job ani pełnego ADF Error.
+- GitHub CI końcowego PR H03 oczekuje. Publikacja widoków nie jest atomowa, a błąd nie cofa automatycznie zapisów ani zastąpionych widoków.
 - Brak transakcyjnego wycofywania zmian obejmującego wiele tabel.
 - Równoległe wykonywanie pipeline'u nie zostało w pełni przetestowane.
 - Automatyczne raportowanie pokrycia testami pozostaje poza zakresem MVP.
@@ -478,7 +520,7 @@ Dowody wykonania znajdują się w [dokumentacji pipeline'u End-to-End](../end_to
 
 ## 15. Przyszłe usprawnienia
 
-- Automatyczne egzekwowanie asercji SQL.
+- Szersze chmurowe scenariusze ujemne poza reprezentatywną asercją współrzędnych H03, po zatwierdzeniu przez właściciela.
 - Dodatkowe scenariusze nieprawidłowych danych wejściowych.
 - Rozszerzenie testów modelu wymiarowego.
 - Automatyczne raportowanie pokrycia testami.

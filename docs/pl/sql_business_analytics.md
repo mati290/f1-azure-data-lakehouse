@@ -283,7 +283,9 @@ Oczekiwany wynik: 0.
 
 Dodatkowe zapytania walidacyjne sprawdzają spójność rankingów, zakresy metryk, spójność startów, uzgadnianie zmian pozycji oraz obliczenia rok do roku.
 
-Wyniki zapytań walidacyjnych wymagają ręcznej kontroli tam, gdzie nie zaimplementowano automatycznego przerywania wykonania.
+H03 egzekwuje 16 istniejących reguł za pomocą natywnych asercji SQL i dodaje
+asercję zakresu współrzędnych. Zapytania diagnostyczne pozostają dostępne.
+Zobacz [inwentarz asercji i plan walidacji](sql_data_quality_assertions.md).
 
 ## 9. Integracja z dashboardem
 
@@ -312,7 +314,8 @@ Widoki analityczne są również wdrażane przez Databricks Job w ramach pipelin
 - Identyfikatory konstruktorów zgodne ze źródłem.
 - Rankingi zależne od wielkości próby.
 - Brak możliwości odizolowania umiejętności kierowcy od osiągów samochodu.
-- Nie wszystkie walidacje SQL automatycznie przerywają wykonanie.
+- Diagnostyka SQL ma charakter informacyjny; nazwane asercje H03 egzekwują walidację.
+- Wdrożenie i propagacja błędów wymagają ręcznej weryfikacji w chmurze.
 - Ręczne odświeżanie snapshotu dashboardu.
 
 ## 12. Powiązana dokumentacja

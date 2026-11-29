@@ -241,12 +241,22 @@ Pipeline and task execution details are available
 through Azure Data Factory Monitor and Databricks
 Job Runs.
 
+H03 adds assertions to the SQL notebook already referenced by `deploy_analytics`.
+Importing the updated workspace notebook is manual; editing the repository does
+not update a WORKSPACE task. The owner has reported successful H03 native SQL,
+ADF connector and positive production-path validation, recorded separately below.
+The agent did not access Azure or execute those tests. See the
+[inventory and completed validation record](sql_data_quality_assertions.md#owner-reported-cloud-validation) and its
+[Polish deployment procedure](pl/sql_data_quality_assertions.md).
+
 Failure propagation does not provide transactional
 rollback across all lakehouse tables.
 
 ## 9. End-to-End Execution Results
 
-Testing was performed on November 27, 2026.
+The original historical tests below were performed on November 27, 2026.
+The H03 follow-up is a separate owner-reported record; existing screenshots
+and their references are preserved, and no H03 screenshots are added.
 
 ### Full Historical Load
 
@@ -313,6 +323,72 @@ Result: **PASSED**
 | Approximate total duration | 6m 53s |
 
 ![Selected season refresh](images/adf_season_refresh_success.png)
+
+### H03 follow-up — owner-reported completed validation
+
+The following results were supplied by the owner and recorded on 2026-11-30;
+execution dates were not supplied. They are not independent cloud tests by
+the agent. The owner confirmed existing production resources, Unity Catalog
+objects, ADF pipelines/Linked Services and the Databricks Job, retained local
+configuration/view-DDL backups and saved Delta version references, and manually
+imported the updated SQL notebook under its existing production path. The
+previous notebook was retained; Job configuration was not intentionally changed.
+Saved Delta versions are recovery references, not physical data backups.
+
+| H03 validation | Reported outcome | Duration |
+|---|---|---|
+| SQL-only production notebook | All cells, 17 assertions and six analytics views succeeded; counts, 11540.50 points and all six Silver/Gold Delta versions unchanged | Not recorded |
+| Isolated native SQL Job, positive | Four rows, missing=1, invalid=0, NULL assertion; sentinel executed; Task/Job Succeeded | 21 s |
+| Isolated native SQL Job, negative | Two invalid rows, one also missing a coordinate; cell 1 succeeded, cell 2 failed; no sentinel; Task/Job Failed as expected | 23 s |
+| Isolated unpublished ADF Debug pipeline, positive | Pipeline/Activity/Job/Task Succeeded; sentinel executed | Pipeline 42 s |
+| Isolated unpublished ADF Debug pipeline, negative | Pipeline/Activity/Job/Task Failed as expected; no sentinel; owner confirmed matching Job/Task execution | Activity execution 32 s |
+
+Observed Databricks error in the negative controls:
+
+```text
+[USER_RAISED_EXCEPTION] DQ_SQL_COORDINATES: violations=2 SQLSTATE: P0001
+```
+
+Both negative scenarios passed because the intended failure occurred. The full
+ADF Error message was not supplied: evidence comprises statuses, ADF activity
+output, correlated Job/Task identifiers and the actual Databricks exception.
+This does not establish that ADF displayed the complete SQL exception. Raw
+identifiers and workspace URLs remain in the owner's evidence. Isolated tests
+did not modify production data.
+
+The owner then manually triggered the existing published `pl_f1_end_to_end`
+with reported input `[2025]`. Only 2025 Bronze extraction was requested;
+Silver/Gold processed the complete existing dataset. The pipeline, all four ADF
+activities and all four Databricks tasks succeeded. All 17 SQL assertions
+passed, six views were created, the final SQL cell executed and no errors
+were reported. Pipeline duration was 7 min 26 s, Job duration 4 min 24 s and
+`deploy_analytics` duration 1 min 17 s, interpreted as minutes and seconds.
+This was a positive test of the actual production execution path, not a new
+extraction of all five seasons or evidence of a performance improvement.
+
+Final counts: Silver/fact/base analytics 2278 each, drivers 35, constructors 12,
+circuits 28 and races 114. Total points were 11540.50 and duplicate race/driver
+keys were 0. These are historical observations, not universal assertions.
+This production run intentionally wrote Bronze, Silver and Gold; post-run
+Delta versions were not supplied. Unchanged versions from the SQL-only test
+must not be attributed to this end-to-end run.
+
+Cloud Spark reported `4.2.0 0000000000000000000000000000000000000000` and
+successfully executed `assert_true()`; local PySpark is 4.3.0. This does not
+identify an exact Databricks Runtime release or independently establish parity
+between temporary and production environments. Cloud failures used the
+coordinate assertion as a representative scenario; other rules have local
+negative coverage but were not individually forced to fail in production.
+No destructive negative run targeted the actual production pipeline.
+
+The owner saved evidence, removed the temporary unpublished ADF pipeline,
+temporary Job and both temporary test notebooks, and retained backups and all
+production resources. This does not imply zero ongoing Azure costs. Rollback
+was documented but not performed. View replacements are not atomic and Job
+failure does not undo committed writes or prior view definitions; inspect
+actual state before recovery. Implementation and manual cloud validation are
+complete; repository integration and final Pull Request GitHub CI are pending.
+See the [full bilingual H03 record and reusable procedures](sql_data_quality_assertions.md#owner-reported-cloud-validation).
 
 ## 10. Performance Comparison
 
@@ -505,10 +581,11 @@ Known limitations:
 - Silver and Gold use full-refresh processing.
 - Cross-table transactional rollback is not implemented.
 - Concurrent ADF pipeline executions have not been tested.
-- The negative end-to-end test covers invalid parameters,
-  not a deliberately induced API or notebook failure.
-- SQL validation queries do not all enforce automatic
-  execution failure.
+- The original negative end-to-end test covers invalid parameters. H03 SQL
+  failure tests were isolated; no destructive production negative run was performed.
+- At the time of these historical runs, SQL validation did not always fail
+  execution. H03 adds assertions and owner-reported cloud failure propagation
+  evidence, with the limitations described in the H03 follow-up above.
 - Validation counts are specific to the tested dataset.
 - Job template redeployment has not been tested.
 - Automated CI/CD deployment is not implemented.
